@@ -13,6 +13,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - run: node prototype.test.js
       - run: cd dist && sha256sum -c pwa.tar.gz.sha256
       - uses: actions/upload-artifact@v4
         with:
