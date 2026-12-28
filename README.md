@@ -24,3 +24,9 @@ Serve the contents of `dist/pwa.tar.gz` at the root of the relay's HTTPS origin.
 The six window modules provide access modes, model choices, thread metadata and translations. The remaining files come from Kit's mobile directory. The build adds markdown-it and jsQR from the lockfile with their licenses.
 
 [Herdr Kit](https://github.com/verf1x/herdr-kit) · [Design and milestones](https://github.com/verf1x/herdr-kit/blob/main/docs/mobile-design.md) · [Specification in Russian](https://github.com/verf1x/herdr-kit/issues/3)
+
+## Test a deployed PWA
+
+Use a disposable HTTPS relay serving the archive. Set KIT_TEST_BIN to the absolute path of a built herdr-kitd, KIT_TEST_ORIGIN to the HTTPS origin, KIT_TEST_SSH to the test host alias and KIT_TEST_SSH_DIR to an isolated directory containing only the SSH client or its wrapper. Give that client a test identity and pinned host key. Run `node --test tests/paired.test.js`. For a localhost fixture, KIT_TEST_LOCAL_PORT maps the origin to a local TLS port and KIT_TEST_CERT accepts the fixture certificate's base64 SHA-256 SPKI digest in the temporary browser.
+
+The test uses temporary desktop state and a fresh Chromium profile. It creates an empty thread, pairs a phone, interrupts access, checks the draft after recovery and revokes the phone. No agent turn is sent.
