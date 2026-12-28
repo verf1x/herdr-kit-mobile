@@ -39,6 +39,11 @@ test("encrypted queue and local history survive a restart", async t => {
           await client.cache(id,Array.from({length:x},(_,i)=>i),y);
           equal(await client.count(id),z);
           break;
+        case "page":
+          await client.page(id,Array.from({length:50},(_,i)=>({id:String(i-x)})),true);
+          equal(await client.count(id),y);
+          equal((await client.read("history:"+id)).items[0].id,String(-x));
+          break;
         case "count": equal(await client.count(id),x); break;
         case "flush": equal(await client.flush(),id); break;
         case "sync":

@@ -96,6 +96,7 @@ internal class Relay(private val client: Client, private val http: OkHttpClient)
                     check(socket.send(frame))
                     sent += frame.length
                 }
+                var initial = JSONArray()
                 var synchronizing = -1L
                 var commandId = -1L
                 var command = ""
@@ -129,49 +130,51 @@ internal class Relay(private val client: Client, private val http: OkHttpClient)
                             null
                         }
                     } ?: continue
-                        received += frame.length
-                        val batch = JSONArray(session.open(frame))
-                        val events = JSONArray()
-                        for (i in 0 until batch.length()) {
-                            val m = batch.getJSONObject(i)
-                            val id = m.optLong("id",-2)
-                            if (id == 0L) {
-                                require(m.getInt("protocol") == 2)
-                                position = client.read("state")?.getLong("position") ?: 0
-                                synchronizing = ++next
-                                send(JSONObject().put("op","sync").put("id",synchronizing)
-                                    .put("stream",identity.getString("stream")).put("after",position))
-                            } else if (id == synchronizing && id > 0) {
-                                val data = m.getJSONObject("data")
-                                val target = data.getLong("position")
-                                client.apply(data.getJSONArray("events"),target,data.optJSONArray("snapshot"))
-                                position = target
-                                send(JSONObject().put("op","sync.ack").put("position",position))
-                                connected = true
-                                send(JSONObject().put("op","mobile.projects").put("id",++next))
-                                flush()
-                            } else if (id == commandId && id > 0) {
-                                val result = m.optString("status",m.optString("data","unknown"))
-                                client.receipt(command,result)
-                                commandId = -1L
-                                if (result == "accepted" || result == "error" ||
-                                    (result == "missing" && client.read("state")!!.getJSONArray("queue")
-                                        .optJSONObject(0)?.optString("status") == "waiting")) flush()
-                            } else if (id == probe && id > 0) {
-                                latency = android.os.SystemClock.elapsedRealtime() - began
-                            }
-                            if (m.has("seq")) events.put(m)
-                            event(m)
-                        }
-                        if (events.length() > 0) {
-                            val target = maxOf(position,events.getJSONObject(events.length()-1).getLong("seq"))
-                            client.apply(events,target)
+                    received += frame.length
+                    val batch = JSONArray(session.open(frame))
+                    val events = JSONArray()
+                    for (i in 0 until batch.length()) {
+                        val m = batch.getJSONObject(i)
+                        val id = m.optLong("id",-2)
+                        if (id == 0L) {
+                            require(m.getInt("protocol") == 2)
+                            initial = m.getJSONArray("data")
+                            position = client.read("state")?.getLong("position") ?: 0
+                            synchronizing = ++next
+                            send(JSONObject().put("op","sync").put("id",synchronizing)
+                                .put("stream",identity.getString("stream")).put("after",position))
+                        } else if (id == synchronizing && id > 0) {
+                            val data = m.getJSONObject("data")
+                            val target = data.getLong("position")
+                            client.apply(data.getJSONArray("events"),target,data.optJSONArray("snapshot"))
+                            if (!data.has("snapshot")) client.rememberThreads(initial)
                             position = target
                             send(JSONObject().put("op","sync.ack").put("position",position))
+                            connected = true
+                            send(JSONObject().put("op","mobile.projects").put("id",++next))
+                            flush()
+                        } else if (id == commandId && id > 0) {
+                            val result = m.optString("status",m.optString("data","unknown"))
+                            client.receipt(command,result)
+                            commandId = -1L
+                            if (result == "accepted" || result == "error" ||
+                                (result == "missing" && client.read("state")!!.getJSONArray("queue")
+                                    .optJSONObject(0)?.optString("status") == "waiting")) flush()
+                        } else if (id == probe && id > 0) {
+                            latency = android.os.SystemClock.elapsedRealtime() - began
                         }
-                        val first = batch.getJSONObject(0)
-                        if (!first.optBoolean("part") && first.optString("ev") != "desktop.theme") send(JSONObject().put("ack",1))
+                        if (m.has("seq")) events.put(m)
+                        event(m)
                     }
+                    if (events.length() > 0) {
+                        val target = maxOf(position,events.getJSONObject(events.length()-1).getLong("seq"))
+                        client.apply(events,target)
+                        position = target
+                        send(JSONObject().put("op","sync.ack").put("position",position))
+                    }
+                    val first = batch.getJSONObject(0)
+                    if (!first.optBoolean("part") && first.optString("ev") != "desktop.theme") send(JSONObject().put("ack",1))
+                }
 
             } finally {
                 connected = false

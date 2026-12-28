@@ -31,4 +31,8 @@
 ["count","site",551],
 ["restore","shop","private draft",71],
 ["flush","send:d"],
+["page","shop",0,50],
+["page","shop",50,100],
+["page","shop",50,100],
+["page","shop",100,150],
 ["revoke"]]

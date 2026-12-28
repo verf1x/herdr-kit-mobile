@@ -58,7 +58,10 @@ export class Client {
     const iv=crypto.getRandomValues(new Uint8Array(12));
     const body=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:encode(name)},
       await this.key(),encode(JSON.stringify(value)));
-    await this.write(s=>s.put({name,body,iv,disposable,touched:Date.now()},[this.pc,name]));
+    await this.write(s=>{
+      s.put({name,body,iv},[this.pc,name]);
+      s.put({name,bytes:body.byteLength+iv.length,disposable,touched:Date.now()},[this.pc,"size",name]);
+    });
   }
   async read(name) {
     const row=await this.get(name);
@@ -74,16 +77,32 @@ export class Client {
     await this.lock(()=>this.save("history:"+chat,{items:pinned?items:items.slice(-500)},!pinned));
     return this.trim();
   }
+  async page(chat,items,pinned) {
+    await this.lock(async()=>{
+      const key="history:"+chat;
+      const old=(await this.read(key))?.items||[];
+      const merged=[...new Map([...items,...old].map(item=>[item.id,item])).values()];
+      await this.save(key,{items:pinned?merged:merged.slice(-500)},!pinned);
+    });
+    return this.trim();
+  }
   async count(chat) { return (await this.read("history:"+chat))?.items.length??0; }
   trim(limit=1_000_000_000) {
     return this.lock(async()=>{
-      const rows=(await this.rows()).filter(row=>row.body).sort((a,b)=>a.touched-b.touched);
-      let used=rows.reduce((n,row)=>n+row.body.byteLength+12,0);
+      const range=IDBKeyRange.bound([this.pc,"size"],[this.pc,"size",[]]);
+      const rows=await this.write(s=>s.getAll(range),"readonly");
+      rows.sort((a,b)=>a.touched-b.touched);
+      let used=rows.reduce((n,row)=>n+row.bytes,0);
+      const space=await navigator.storage?.estimate?.();
+      if (space?.quota) limit=Math.min(limit,Math.max(0,used+space.quota*0.9-space.usage));
       for (const row of rows) {
         if (used<=limit) break;
         if (row.disposable) {
-          await this.write(s=>s.delete([this.pc,row.name]));
-          used-=row.body.byteLength+12;
+          await this.write(s=>{
+            s.delete([this.pc,row.name]);
+            s.delete([this.pc,"size",row.name]);
+          });
+          used-=row.bytes;
         }
       }
       return used;

@@ -17,9 +17,19 @@ class Client(private val db: Vault, private val pc: String) {
         box.save(dao, name, data, disposable)
     }
 
+    internal suspend fun rememberThreads(rows: JSONArray) = db.withTransaction {
+        val threads = JSONObject()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            threads.put(row.getString("id"),row)
+        }
+        save("threads",threads)
+    }
+
     internal suspend fun saveIdentity(value: JSONObject) = db.withTransaction { save("device", value) }
 
     internal suspend fun apply(batch: JSONArray, position: Long, snapshot: JSONArray? = null) = db.withTransaction {
+        ready = false
         require(position in 0..9007199254740991L)
         val state = box.load(dao, "state") ?: JSONObject().put("position", 0).put("queue", JSONArray())
         var cursor = state.getLong("position")
@@ -35,6 +45,7 @@ class Client(private val db: Vault, private val pc: String) {
         for (i in 0 until batch.length()) {
             val event = batch.getJSONObject(i)
             val seq = event.getLong("seq")
+            require(seq in 1..9007199254740991L)
             if (seq <= cursor) continue
             require(seq == ++cursor)
             val name = event.getString("ev")
@@ -73,6 +84,18 @@ class Client(private val db: Vault, private val pc: String) {
         trim()
     }
 
+    suspend fun page(chat: String, items: JSONArray, pinned: Boolean) = db.withTransaction {
+        val old = box.load(dao,"history:$chat")?.getJSONArray("items") ?: JSONArray()
+        val merged = linkedMapOf<String,JSONObject>()
+        for (page in listOf(items,old)) {
+            for (i in 0 until page.length()) {
+                val row = page.getJSONObject(i)
+                merged[row.getString("id")] = row
+            }
+        }
+        cache(chat,JSONArray(merged.values.toList()),pinned)
+    }
+
     suspend fun count(chat: String) = read("history:$chat")?.getJSONArray("items")?.length() ?: 0
 
     suspend fun trim(limit: Long = 1_000_000_000L): Long = db.withTransaction {
@@ -93,18 +116,6 @@ class Client(private val db: Vault, private val pc: String) {
         val result = action(state, state.getJSONArray("queue"))
         save("state", state)
         result
-    }
-
-    suspend fun sync(sequence: JSONArray) = update { state, _ ->
-        var position = state.getLong("position")
-        ready = false
-        for (i in 0 until sequence.length()) {
-            val seq = sequence.getLong(i)
-            if (seq <= position) continue
-            if (seq != ++position) return@update
-        }
-        state.put("position", position)
-        ready = true
     }
 
     suspend fun enqueue(chat: String, command: String, text: String) = update { _, queue ->

@@ -29,6 +29,13 @@ class ClientTest {
                     assertEquals(a.getString(2), view.getString("draft"))
                     assertEquals(a.getInt(3), view.getInt("scroll"))
                 }
+                "page" -> {
+                    val rows = JSONArray()
+                    for (n in 0 until 50) rows.put(org.json.JSONObject().put("id",(n-a.getInt(2)).toString()))
+                    client.page(id,rows,true)
+                    assertEquals(a.getInt(3),client.count(id))
+                    assertEquals((-a.getInt(2)).toString(),client.read("history:$id")!!.getJSONArray("items").getJSONObject(0).getString("id"))
+                }
                 "count" -> assertEquals(a.getInt(2), client.count(id))
                 "cache" -> {
                     client.cache(id, JSONArray((1..a.getInt(2)).toList()), a.getBoolean(3))
@@ -36,7 +43,13 @@ class ClientTest {
                 }
                 "flush" -> assertEquals(if (a.isNull(1)) null else id, client.flush())
                 "sync" -> {
-                    client.sync(a.getJSONArray(2))
+                    val seq = a.getJSONArray(2)
+                    val events = JSONArray()
+                    for (n in 0 until seq.length()) {
+                        events.put(org.json.JSONObject().put("seq",seq.getLong(n)).put("ev","usage"))
+                    }
+                    val result = runCatching { client.apply(events,seq.getLong(seq.length()-1)) }
+                    assertEquals(a.getLong(3) != a.getLong(1),result.isSuccess)
                     assertEquals(a.getLong(3), client.read("state")!!.getLong("position"))
                 }
                 "draft" -> client.draft(id, a.getString(2), a.getInt(3))
