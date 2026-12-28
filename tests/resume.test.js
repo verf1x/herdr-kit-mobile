@@ -135,6 +135,7 @@ for (const result of ["accepted","unknown","missing"]) test("lost command receip
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Working"));
   await page.waitForTimeout(150);
   assert.deepEqual(log.after,[0,3]);
+  await page.waitForFunction(()=>document.querySelector("textarea").value==="private message");
   assert.equal(log.checked,log.commands[0]);
   assert.equal(log.commands.length,result==="missing"?2:1);
   if (result==="missing") {
@@ -185,7 +186,7 @@ test("replay advances through ordered events before later live updates",async t=
   assert.deepEqual([...new Set(log.positions)],[3,5,6]);
 });
 
-test("reopening a tab recovers the receipt but never stores the draft",async t=>{
+test("reopening a tab recovers the receipt without plaintext in localStorage",async t=>{
   const {page,log}=await open(t,2);
   log.result="unknown";
   await page.locator("textarea").fill("private message");

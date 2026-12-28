@@ -1,3 +1,4 @@
+import { Client, PAGE } from "./client.js";
 import { receiptAction } from "./sync-state.js";
 import { PhoneSocket, forget, pairingCode } from "./pair.js";
 import { camera, invitation } from "./scanner.js";
@@ -140,7 +141,7 @@ $("#upload").onchange=()=>{
   $("#error").textContent="";
   composer();
 };
-const PAGE=120, foldedWork=new Set(), expanded=new Set();
+const foldedWork=new Set(), expanded=new Set();
 const places=new Map();
 let items=new Map(), older=0, past, loading, retry, lastQueue=[];
 let seq = 0, current, ready, loaded, question, tab = "feed", machine, filter = 0;
@@ -358,7 +359,49 @@ function page(direction,mark) {
   return true;
 }
 
-// Keep only row ids and the position in them, in memory on this phone.
+function storage(pc) {
+  return pc.storage??=Client.open(pc.id);
+}
+function saveView(id) {
+  const pc=owner(id);
+  if (!pc?.saved) return;
+  const text=drafts.get(id)||"", place=places.get(id);
+  storage(pc).then(store=>store.draft(local(id),text,place)).catch(storageError);
+}
+function storageError() {
+  $("#error").textContent=T("Allow storage in your browser and try again.");
+}
+async function restoreView(id) {
+  const pc=owner(id);
+  if (!pc?.saved) return;
+  const store=await storage(pc);
+  const view=await store.read("view:"+local(id));
+  if (!view || current!==id || owner(id)!==pc || drafts.has(id)) return;
+  drafts.set(id,view.draft);
+  $("textarea").value=view.draft;
+  if (view.scroll) {
+    places.set(id,view.scroll);
+    if (loaded && items.has(view.scroll.mark.cursor)) {
+      stream.resume(view.scroll.mark);
+      refresh();
+    }
+  }
+  composer();
+}
+function saveTail() {
+  const id=current,pc=owner(id);
+  if (!pc?.saved || !loaded) return;
+  const pinned=!!chats.get(id)?.pinned;
+  const tail=Array.from(items.values());
+  storage(pc).then(store=>store.cache(local(id),tail,pinned)).catch(storageError);
+}
+window.addEventListener("pagehide",()=>{
+  if (!current) return;
+  remember();
+  saveView(current);
+  saveTail();
+});
+
 // Coming back to a distant message costs one small page, however far back.
 function remember() {
   if (!current || !loaded || loading?.direction==="around") return;
@@ -596,7 +639,7 @@ function manage(pc) {
     computers.delete(pc.id);
     clearTimeout(pc.retry);
     pc.ws?.close();
-    clearPrivateData(pc);
+    await clearPrivateData(pc);
     if (pc.host) await forget(pc.id).catch(()=>{});
     save();
     sheet.close();
@@ -735,6 +778,8 @@ function select(id) {
   photos.clear();
   if (current) {
     drafts.set(current,$("textarea").value);
+    saveView(current);
+    saveTail();
     if (current !== id) call("unsub");
   }
   current = id;
@@ -753,7 +798,7 @@ function select(id) {
   $("article").replaceChildren();
   $("#home").hidden = !!id;
   for (const s of ["main","footer","#back"]) $(s).hidden = !id;
-  if (id) call("chat.open",{limit:PAGE});
+  if (id) { restoreView(id).catch(storageError); call("chat.open",{limit:PAGE}); }
   controls();
   if (!id) list();
 }
@@ -790,7 +835,13 @@ function composer() {
     field.rows = Math.min(7,Math.max(1,Math.round(field.scrollHeight/parseFloat(getComputedStyle(field).lineHeight))));
   }
 }
-$("textarea").oninput = composer;
+$("textarea").oninput = ()=>{
+  if (current) {
+    drafts.set(current,$("textarea").value);
+    saveView(current);
+  }
+  composer();
+};
 function controls() {
   $("#photos").hidden=!current;
   $("#photos").disabled=!ready || !loaded;
@@ -901,6 +952,11 @@ function update(d) {
   controls();
   if ((d.state || d.snapshot) && sheet.open && $("#models")) $("#choices input").oninput();
   lastQueue=c.queue;
+  if (d.snapshot || d.item) {
+    clearTimeout(owner(current).cacheTimer);
+    const id=current;
+    owner(current).cacheTimer=setTimeout(()=>{if (id===current) saveTail();},350);
+  }
   if (loading?.direction==="around") return;
   if (past && d.item) stream.notify();
   else if (!d.item || !stream.update(d.item)) refresh(!!d.item);
@@ -990,6 +1046,7 @@ function dropChats(pc) {
   for (const id of chats.keys()) if (id.startsWith(pc.id+":")) chats.delete(id);
 }
 function clearPrivateData(pc) {
+  clearTimeout(pc.cacheTimer);
   pc.commands?.clear();
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith("receipt:"+pc.id+":")) localStorage.removeItem(key);
@@ -1000,6 +1057,7 @@ function clearPrivateData(pc) {
     for (const id of map.keys()) if (id.startsWith(pc.id+":")) map.delete(id);
   }
   for (const [id,entry] of pending) if (entry.pc===pc) pending.delete(id);
+  return storage(pc).then(async store=>{await store.revoke(); store.close();}).catch(storageError);
 }
 function connect(pc) {
   clearTimeout(pc.retry);
@@ -1229,7 +1287,8 @@ $("#login").onsubmit=e=>{e.preventDefault();add($("#key").value.trim());};
 $("#logout").onclick=async ()=>{
   const records = [...computers.values()];
   computers.clear();
-  for (const pc of records) { clearPrivateData(pc); clearTimeout(pc.retry); pc.ws?.close(); }
+  for (const pc of records) { clearTimeout(pc.retry); pc.ws?.close(); }
+  await Promise.all(records.map(clearPrivateData));
   await Promise.allSettled(records.filter(pc=>pc.host || pc.offer).map(pc=>forget(pc.id)));
   for (const k of ["key","computers","desktopPalette"]) localStorage.removeItem(k);
   location.reload();
@@ -1298,6 +1357,7 @@ $("#compose").onsubmit = e => {
     attachments.delete(id);
     if (current === id && input.value === text) { input.value = ""; latest(); }
     drafts.delete(id);
+    saveView(id);
   }
   if (file) upload(pc,id,file,text,done);
   else call("chat.send",{text},done,id);

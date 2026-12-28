@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    sourceSets["androidTest"].assets.srcDir("../tests")
+    sourceSets["androidTest"].assets.srcDirs("../tests","build/fixture")
 }
 dependencies {
     implementation("androidx.room:room-runtime:2.7.2")
