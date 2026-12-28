@@ -231,3 +231,33 @@ for (const [index,example] of examples.entries()) test("shared send example v"+(
   assert.deepEqual(actual,example.send);
   assert.equal(!!log.after,!!example.sync);
 });
+
+test("an encrypted offline queue resumes after sync and checks a lost receipt",async t=>{
+  const {page,log}=await open(t,2);
+  await page.evaluate(async()=>{
+    const {Client}=await import("/client.js");
+    const [{id}]=JSON.parse(localStorage.getItem("computers"));
+    const store=await Client.open(id);
+    await store.enqueue("shop","cancel-me","cancel");
+    await store.cancel("cancel-me");
+    await store.enqueue("shop","send-me","offline");
+    store.close();
+  });
+  await page.reload();
+  for (let i=0; i<40&&!log.commands; i++) await page.waitForTimeout(100);
+  assert.deepEqual(log.commands,["send-me"]);
+  assert.equal(log.last.text,"offline");
+  log.result="accepted";
+  await page.reload();
+  for (let i=0; i<40&&!log.checked; i++) await page.waitForTimeout(100);
+  await page.waitForFunction(async()=>{
+    const {Client}=await import("/client.js");
+    const [{id}]=JSON.parse(localStorage.getItem("computers"));
+    const store=await Client.open(id);
+    const state=await store.read("state");
+    store.close();
+    return state?.last?.status==="accepted";
+  });
+  assert.equal(log.checked,"send-me");
+  assert.deepEqual(log.commands,["send-me"]);
+});

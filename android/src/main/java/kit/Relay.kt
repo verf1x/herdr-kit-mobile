@@ -34,12 +34,12 @@ internal data class Diagnostics(
 // One owner per computer. A reconnect always creates a new Session.
 internal class Relay(private val client: Client, private val http: OkHttpClient) {
     private val outgoing = Channel<JSONObject>(32)
-    suspend fun request(message: JSONObject) = outgoing.send(message)
+    fun request(message: JSONObject) = connected && outgoing.trySend(message).isSuccess
     private var next = 0L
     private var sent = 0L
     private var received = 0L
     private var position = 0L
-    private var connected = false
+    @Volatile private var connected = false
     private var disconnectAt: Long? = null
     private var latency: Long? = null
     suspend fun diagnostics() = Diagnostics(connected,2,position,received,sent,
@@ -163,13 +163,18 @@ internal class Relay(private val client: Client, private val http: OkHttpClient)
                         } else if (id == probe && id > 0) {
                             latency = android.os.SystemClock.elapsedRealtime() - began
                         }
-                        if (m.has("seq")) events.put(m)
-                        event(m)
+                        if (m.has("seq")) events.put(m) else event(m)
                     }
                     if (events.length() > 0) {
                         val target = maxOf(position,events.getJSONObject(events.length()-1).getLong("seq"))
                         client.apply(events,target)
-                        position = target
+                        for (i in 0 until events.length()) {
+                            val m = events.getJSONObject(i)
+                            if (m.getLong("seq") > position) {
+                                event(m)
+                                position = m.getLong("seq")
+                            }
+                        }
                         send(JSONObject().put("op","sync.ack").put("position",position))
                     }
                     val first = batch.getJSONObject(0)
@@ -179,6 +184,7 @@ internal class Relay(private val client: Client, private val http: OkHttpClient)
             } finally {
                 connected = false
                 disconnectAt = System.currentTimeMillis()
+                while (outgoing.tryReceive().isSuccess) Unit
                 socket.cancel()
                 if (revoked) withContext(NonCancellable) { client.revoke() }
             }

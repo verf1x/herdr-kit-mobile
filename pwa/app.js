@@ -221,6 +221,26 @@ function applied(pc,position) {
   pc.position=position;
   pc.ws.send(JSON.stringify({op:"sync.ack",position}));
 }
+// The socket callback only runs after replay. A dropped response leaves the
+// encrypted entry marked as sending, so the next connection queries it first.
+async function drain(pc,ws) {
+  const store=await storage(pc);
+  if (!pc.online || ws!==pc.ws || pc.protocol!==2) return;
+  const action=await store.flush();
+  if (!action) return;
+  const [entry]=(await store.read("state")).queue;
+  if (!entry || !pc.online || ws!==pc.ws || action.slice(action.indexOf(":")+1)!==entry.command) return;
+  const {chat,command,text}=entry;
+  const query=action.startsWith("query:");
+  const complete=async result=>{
+    await store.receipt(command,result);
+    if (result==="accepted" || result==="error" ||
+        (query && result==="missing" && entry.status!=="unknown")) await drain(pc,ws);
+  };
+  call(query?"command.status":"chat.send",query?{command}:{command,text},
+    (data,m)=>complete(query?data:m.status).catch(storageError),full(pc,chat),
+    m=>complete(m?.status||"unknown").catch(storageError));
+}
 function resume(pc,initial,show) {
   pc.stream??=crypto.randomUUID();
   const after=pc.position||0;
@@ -253,6 +273,11 @@ function resume(pc,initial,show) {
     }
     show(data.snapshot||initial);
     applied(pc,data.position);
+    const socket=pc.ws;
+    storage(pc).then(async store=>{
+      await store.sync([]);
+      await drain(pc,socket);
+    }).catch(storageError);
     for (const entry of pc.commands?.values()||[]) reconcile(pc,entry);
     pc.transfer?.resume();
   },full(pc,""),()=>pc.ws.close());

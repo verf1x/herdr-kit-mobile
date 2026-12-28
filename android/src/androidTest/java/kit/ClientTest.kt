@@ -8,6 +8,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClientTest {
+    @Test fun rollbackOnGap() = runBlocking {
+        val env = InstrumentationRegistry.getInstrumentation()
+        val db = Room.inMemoryDatabaseBuilder(env.targetContext,Vault::class.java).build()
+        val client = Client(db,"site")
+        val event = org.json.JSONObject().put("seq",1).put("ev","chat:shop")
+            .put("data",org.json.JSONObject().put("item",org.json.JSONObject().put("id","m1").put("text","private")))
+        val invalid = JSONArray().put(event).put(org.json.JSONObject().put("seq",3).put("ev","usage"))
+        assertTrue(runCatching { client.apply(invalid,3) }.isFailure)
+        assertEquals(0,client.count("shop"))
+        val valid = JSONArray().put(event)
+        client.apply(valid,1)
+        client.apply(valid,1)
+        assertEquals(1,client.count("shop"))
+        client.revoke()
+        db.close()
+    }
+
     @Test fun scenarios() = runBlocking {
         val env = InstrumentationRegistry.getInstrumentation()
         val cases = JSONArray(env.context.assets.open("client.json").bufferedReader().use { it.readText() })
