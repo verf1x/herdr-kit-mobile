@@ -1,0 +1,111 @@
+package kit
+
+import androidx.room.withTransaction
+import org.json.JSONArray
+import org.json.JSONObject
+
+class Client(private val db: Vault, private val pc: String) {
+    private val dao = db.entries()
+    private val box = Box(pc)
+    private var ready = false
+    private var revoked = false
+
+    suspend fun read(name: String) = db.withTransaction { box.load(dao, name) }
+
+    private suspend fun save(name: String, data: JSONObject, disposable: Boolean = false) {
+        check(!revoked)
+        box.save(dao, name, data, disposable)
+    }
+
+    suspend fun draft(chat: String, draft: String, scroll: Int) = db.withTransaction {
+        save("view:$chat", JSONObject().put("draft", draft).put("scroll", scroll))
+    }
+
+    suspend fun cache(chat: String, items: JSONArray, pinned: Boolean) = db.withTransaction {
+        val start = if (pinned) 0 else maxOf(0, items.length() - 500)
+        val kept = JSONArray()
+        for (i in start until items.length()) kept.put(items.get(i))
+        save("history:$chat", JSONObject().put("items", kept), !pinned)
+        trim()
+    }
+
+    suspend fun count(chat: String) = read("history:$chat")?.getJSONArray("items")?.length() ?: 0
+
+    suspend fun trim(limit: Long = 1_000_000_000L): Long = db.withTransaction {
+        val sizes = dao.sizes(pc)
+        var used = sizes.sumOf { it.bytes }
+        for (s in sizes) {
+            if (used <= limit) break
+            if (s.disposable) {
+                dao.remove(pc, s.name)
+                used -= s.bytes
+            }
+        }
+        used
+    }
+
+    private suspend fun <T> update(action: (JSONObject, JSONArray) -> T): T = db.withTransaction {
+        val state = box.load(dao, "state") ?: JSONObject().put("position", 0).put("queue", JSONArray())
+        val result = action(state, state.getJSONArray("queue"))
+        save("state", state)
+        result
+    }
+
+    suspend fun sync(sequence: JSONArray) = update { state, _ ->
+        var position = state.getLong("position")
+        ready = false
+        for (i in 0 until sequence.length()) {
+            val seq = sequence.getLong(i)
+            if (seq <= position) continue
+            if (seq != ++position) return@update
+        }
+        state.put("position", position)
+        ready = true
+    }
+
+    suspend fun enqueue(chat: String, command: String, text: String) = update { _, queue ->
+        require(text.isNotBlank() && text.length <= 120000)
+        if ((0 until queue.length()).none { queue.getJSONObject(it).getString("command") == command }) {
+            queue.put(JSONObject().put("chat", chat).put("text", text).put("command", command).put("status", "waiting"))
+        }
+    }
+
+    suspend fun cancel(command: String) = update { _, queue ->
+        for (i in 0 until queue.length()) {
+            val entry = queue.getJSONObject(i)
+            if (entry.getString("command") == command && entry.getString("status") == "waiting") {
+                queue.remove(i)
+                break
+            }
+        }
+    }
+
+    suspend fun flush(): String? = update { _, queue ->
+        val entry = queue.optJSONObject(0) ?: return@update null
+        if (!ready) return@update null
+        val id = entry.getString("command")
+        if (entry.getString("status") != "waiting") return@update "query:$id"
+        entry.put("status", "sending")
+        "send:$id"
+    }
+
+    suspend fun receipt(command: String, result: String) = update { state, queue ->
+        val entry = queue.optJSONObject(0) ?: return@update
+        if (entry.getString("command") != command || entry.getString("status") == "waiting") return@update
+        when (result) {
+            "accepted", "error" -> {
+                state.put("last", entry.put("status", result))
+                queue.remove(0)
+            }
+            "missing" -> if (entry.getString("status") != "unknown") entry.put("status", "waiting")
+            else -> entry.put("status", "unknown")
+        }
+    }
+
+    suspend fun revoke() = db.withTransaction {
+        revoked = true
+        ready = false
+        dao.clear(pc)
+        box.destroy()
+    }
+}
