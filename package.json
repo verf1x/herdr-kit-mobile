@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "test": "node build.js && node --test --test-concurrency=1 tests/*.test.js",
+    "sync": "node sync.js"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "markdown-it": "14.4.0",
+    "playwright": "1.66.1",
+    "tar": "8.2.3"
+  },
+  "name": "herdr-kit-mobile"
+}

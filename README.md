@@ -2,8 +2,25 @@
 
 English · [Русский](README.ru.md)
 
-The Android app and progressive web app will let you follow coding agents, review changes and resume a thread from your phone. Both clients will connect to your computer through [Herdr Kit Relay](https://github.com/verf1x/herdr-kit-relay) on your VPS.
+The PWA connects to your computer through [Herdr Kit Relay](https://github.com/verf1x/herdr-kit-relay). It checks the connection when you return, keeps the thread visible and lets you edit your draft while reconnecting. Android is still in planning.
 
-This project is in planning. No build is available yet.
+## Build and test
+
+Use Node.js 22.18 or newer. A clean checkout contains all application sources.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npx playwright install chromium
+npm test
+```
+
+Serve the contents of `dist/pwa.tar.gz` at the root of the relay's HTTPS origin. Keep `/socket` on that origin for WebSocket connections. The archive supports existing access keys and v2 pairing. Check the SHA-256 digest against `dist/pwa.tar.gz.sha256`. CI builds the archive twice, compares the bytes and runs Chromium with a simulated gateway.
+
+## Update from Kit
+
+[KIT_REVISION](KIT_REVISION) records the source commit. To refresh the checked-in copy manually, run `npm run sync -- ../herdr-kit` against a trusted local checkout. This overwrites the files listed in [assets.js](assets.js) from its committed HEAD and copies the MIT license. Review the diff, check dependency versions against Kit's mobile lockfile and run the tests before committing.
+
+The six window modules provide access modes, model choices, thread metadata and translations. The remaining files come from Kit's mobile directory. The build adds markdown-it and jsQR from the lockfile with their licenses.
 
 [Herdr Kit](https://github.com/verf1x/herdr-kit) · [Design and milestones](https://github.com/verf1x/herdr-kit/blob/main/docs/mobile-design.md) · [Specification in Russian](https://github.com/verf1x/herdr-kit/issues/3)
