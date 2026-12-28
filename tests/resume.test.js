@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+const examples=JSON.parse(readFileSync(new URL("./protocol-examples.json",import.meta.url)));
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -13,7 +15,8 @@ async function open(t,protocol=1) {
     const path=new URL(route.request().url()).pathname;
     return route.fulfill({path:resolve("dist/site",path.slice(1)||"index.html")});
   });
-  const state={id:"shop",title:"Shop",open:1,agent:"example",cwd:"/shop",status:"working"};
+  const example=examples[protocol-1];
+  const state=example.hello.data[0];
   const items=Array.from({length:100},(_,id)=>({id:"m"+id,kind:"user",text:"message "+id}));
   const log={connections:0,probes:0};
   await page.routeWebSocket("**/socket",ws=>{
@@ -21,12 +24,12 @@ async function open(t,protocol=1) {
     log.close=()=>ws.close();
     const reply=m=>ws.send(JSON.stringify([m]));
     ws.onMessage(raw=>{
-      if (raw==="key") return reply({id:0,protocol,ok:true,data:[state]});
+      if (raw==="key") return reply(example.hello);
       const m=JSON.parse(raw);
       if (m.op==="sync") {
         (log.after??=[]).push(m.after);
         log.event=(seq,title)=>reply({ev:"chats",seq,data:{one:{...state,title}}});
-        reply({id:m.id,ok:true,part:true,data:log.replay||{position:3,snapshot:[{...state}],events:[]}});
+        reply({id:m.id,ok:true,part:true,data:log.replay||example.sync});
       }
       if (m.op==="sync.ack") {
         (log.positions??=[]).push(m.position);
@@ -45,6 +48,7 @@ async function open(t,protocol=1) {
         reply({id:m.id,ok:true,part:true,status:"accepted"});
       }
       if (m.op==="chat.send") {
+        log.last=m;
         (log.commands??=[]).push(m.command);
         log.confirm=()=>reply({id:m.id,part:true,ok:true,status:"accepted"});
       }
@@ -179,4 +183,50 @@ test("replay advances through ordered events before later live updates",async t=
   await page.getByText("Fresh").first().waitFor();
   assert.deepEqual(log.after,[0,3]);
   assert.deepEqual([...new Set(log.positions)],[3,5,6]);
+});
+
+test("reopening a tab recovers the receipt but never stores the draft",async t=>{
+  const {page,log}=await open(t,2);
+  log.result="unknown";
+  await page.locator("textarea").fill("private message");
+  await page.locator("#compose .primary").click();
+  await page.waitForTimeout(100);
+  const stored=await page.evaluate(()=>JSON.stringify(localStorage));
+  assert.ok(stored.includes(log.commands[0]));
+  assert.ok(!stored.includes("private message"));
+  await page.evaluate(()=>sessionStorage.clear());
+  await page.reload();
+  await page.locator(".thread").first().click();
+  await page.getByText("Check delivery").waitFor();
+  assert.equal(log.checked,log.commands[0]);
+  assert.equal(log.commands.length,1);
+});
+
+test("replayed text is visible before a delayed replacement snapshot and no gap is acknowledged early",async t=>{
+  const {page,log}=await open(t,2);
+  log.hold=true;
+  log.replay={position:4,snapshot:null,events:[{seq:4,ev:"chat:shop",data:{item:{id:"m99",kind:"user",text:"recovered text"}}}]};
+  await log.close();
+  await page.getByText("Messages may be out of date").waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await page.getByText("recovered text").first().waitFor();
+  assert.deepEqual(log.positions,[3]);
+  log.refresh();
+  await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Working"));
+  await page.waitForTimeout(100);
+  assert.deepEqual(log.positions,[3,4]);
+});
+
+for (const [index,example] of examples.entries()) test("shared send example v"+(index+1),async t=>{
+  const {page,log}=await open(t,index+1);
+  await page.locator("textarea").fill(example.send.text);
+  await page.locator("#compose .primary").click();
+  for(let i=0;i<30 && !log.last;i++) await page.waitForTimeout(100);
+  const actual={...log.last,id:example.send.id};
+  if (example.send.command) {
+    assert.match(actual.command,/^\d+-/);
+    actual.command=example.send.command;
+  }
+  assert.deepEqual(actual,example.send);
+  assert.equal(!!log.after,!!example.sync);
 });

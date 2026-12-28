@@ -10,5 +10,6 @@ mkdirSync("pwa",{recursive:true});
 const copy=(from,to)=>writeFileSync(to,git("show",rev+":"+from));
 for (const name of kit) copy("herdr/mods/kit/"+name,"pwa/"+name);
 for (const name of mobile) copy("mobile/"+name,"pwa/"+name);
+copy("mobile/protocol-examples.json","tests/protocol-examples.json");
 copy("LICENSE","LICENSE");
 writeFileSync("KIT_REVISION",rev+"\n");
