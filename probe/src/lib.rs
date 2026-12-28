@@ -39,8 +39,7 @@ fn run(text: &str) -> String {
             if version == 1 && pending.is_none() {
                 out.push("send legacy".into());
             }
-            if version == 2 && !pending.as_ref().is_some_and(|p| p.id == id) && !queue.contains(&id)
-            {
+            if version == 2 && pending.as_ref().is_none_or(|p| p.id != id) && !queue.contains(&id) {
                 queue.push_back(id);
             }
         } else if m["flush"] == true && ready && pending.is_none() {

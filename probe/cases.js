@@ -12,6 +12,8 @@ const reconnect = [...start,hello,replay(5,4,5)];
 const resumed = [...sent,"sync 3","apply 4","apply 5","ack 5","query "+id];
 
 export default [
+  [start,sent],
+  [[hello,sync,send,send,{flush:true},send,status("accepted"),{flush:true}],[...sent,"accepted"]],
   [[legacy.hello,legacy.send],["legacy","send legacy"]],
   [[{...hello,protocol:3},send],["unsupported"]],
   [[...start,legacy.hello,hello,sync,status("missing")],

@@ -20,8 +20,28 @@ jobs:
           rustup target add x86_64-linux-android
           rustc -V
           node -v
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 30
           arch: x86_64
           script: bash probe/android.sh
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          npm ci --ignore-scripts
+          node probe/test.js
+          npx playwright install --with-deps chromium
+          rustup target add wasm32-unknown-unknown
+          rustc -V
+          cd probe
+          cargo fmt --check
+          cargo clippy --locked -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+          cargo build --locked --release --target wasm32-unknown-unknown
+          node browser.js
