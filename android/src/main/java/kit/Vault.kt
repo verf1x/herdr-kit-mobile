@@ -13,7 +13,7 @@ import org.json.JSONObject
 @Entity(primaryKeys = ["pc", "name", "part"])
 data class Entry(val pc: String, val name: String, val part: Int, val body: ByteArray, val touched: Long, val disposable: Boolean)
 
-data class Size(val name: String, val bytes: Long, val disposable: Boolean)
+data class Size(val pc: String, val name: String, val bytes: Long, val disposable: Boolean)
 
 @Dao
 interface Entries {
@@ -21,8 +21,8 @@ interface Entries {
     suspend fun all(pc: String): List<Entry>
     @Query("SELECT * FROM Entry WHERE pc=:pc AND name=:name ORDER BY part")
     suspend fun read(pc: String, name: String): List<Entry>
-    @Query("SELECT name, SUM(length(body)) AS bytes, disposable FROM Entry WHERE pc=:pc GROUP BY name ORDER BY MIN(touched)")
-    suspend fun sizes(pc: String): List<Size>
+    @Query("SELECT pc, name, SUM(length(body)) AS bytes, disposable FROM Entry GROUP BY pc,name ORDER BY MIN(touched)")
+    suspend fun sizes(): List<Size>
     @Insert suspend fun insert(entry: Entry)
     @Query("DELETE FROM Entry WHERE pc=:pc AND name=:name")
     suspend fun remove(pc: String, name: String)

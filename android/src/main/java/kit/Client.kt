@@ -99,12 +99,12 @@ class Client(private val db: Vault, private val pc: String) {
     suspend fun count(chat: String) = read("history:$chat")?.getJSONArray("items")?.length() ?: 0
 
     suspend fun trim(limit: Long = 1_000_000_000L): Long = db.withTransaction {
-        val sizes = dao.sizes(pc)
+        val sizes = dao.sizes()
         var used = sizes.sumOf { it.bytes }
         for (s in sizes) {
             if (used <= limit) break
             if (s.disposable) {
-                dao.remove(pc, s.name)
+                dao.remove(s.pc, s.name)
                 used -= s.bytes
             }
         }

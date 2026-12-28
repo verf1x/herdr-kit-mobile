@@ -40,7 +40,7 @@ The test uses temporary desktop state and a fresh Chromium profile. It creates a
 
 Open [prototype.html](prototype.html) in a browser. Create the first thread in Studio / shop, add a child task, then hand over the context. Try search, switch computers and visit all four tabs. Reload to reset the fictional data.
 
-The [shared scenarios](tests/client.json) exercise IndexedDB in Chromium and Room on Android. Each computer starts with a 1 GB limit. Cleanup preserves drafts, pending messages and pinned history. Other threads retain up to 500 recent messages. Browser quotas may reduce available space. The PWA requires Web Crypto and IndexedDB for encrypted records and Web Locks to coordinate tabs. Android keeps its encryption key in Android Keystore. Revocation clears data once the device receives the signal.
+The [shared scenarios](tests/client.json) exercise IndexedDB in Chromium and Room on Android. All computers share a 1 GB default cache limit. Cleanup preserves drafts, pending messages and pinned history. Other threads retain up to 500 recent messages. Browser quotas may reduce available space. The PWA requires Web Crypto and IndexedDB for encrypted records and Web Locks to coordinate tabs. Android keeps its encryption key in Android Keystore. Revocation clears data once the device receives the signal.
 
 Use JDK 17, Gradle 8.11.1, Android SDK 35 and an API 30 emulator. Run these commands from the repository root. The first generates a temporary test key and Web Crypto frames in the build directory.
 

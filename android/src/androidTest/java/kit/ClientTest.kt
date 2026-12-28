@@ -21,7 +21,16 @@ class ClientTest {
         client.apply(valid,1)
         client.apply(valid,1)
         assertEquals(1,client.count("shop"))
+        val other = Client(db,"air")
+        other.draft("shop","other",7)
+        other.cache("shop",JSONArray(listOf(1,2)),false)
+        other.cache("site",JSONArray(listOf(3)),true)
+        client.trim(0)
         client.revoke()
+        assertEquals(0,other.count("shop"))
+        assertEquals(1,other.count("site"))
+        assertEquals("other",other.read("view:shop")!!.getString("draft"))
+        other.revoke()
         db.close()
     }
 

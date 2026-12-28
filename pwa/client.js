@@ -14,10 +14,17 @@ export function diagnostics(input) {
 export class Client {
   static async open(pc) {
     const db = await new Promise((resolve,reject)=>{
-      const req=indexedDB.open("herdr-kit-history",1);
-      req.onupgradeneeded=()=>req.result.createObjectStore("records");
+      const req=indexedDB.open("herdr-kit-history",2);
+      req.onupgradeneeded=()=>{
+        const store=req.result.objectStoreNames.contains("records")
+          ?req.transaction.objectStore("records"):req.result.createObjectStore("records");
+        store.createIndex("touched","touched");
+      };
       req.onerror=()=>reject(req.error);
-      req.onsuccess=()=>resolve(req.result);
+      req.onsuccess=()=>{
+        req.result.onversionchange=()=>req.result.close();
+        resolve(req.result);
+      };
     });
     const client=new Client(db,pc);
     await client.lock(async()=>{
@@ -38,7 +45,7 @@ export class Client {
     this.ready=false;
   }
   close() { this.db.close(); }
-  lock(fn) { return navigator.locks.request("kit-history:"+this.pc,fn); }
+  lock(fn) { return navigator.locks.request("kit-history",fn); }
   write(fn,mode="readwrite") {
     return new Promise((resolve,reject)=>{
       const tx=this.db.transaction("records",mode);
@@ -60,7 +67,7 @@ export class Client {
       await this.key(),encode(JSON.stringify(value)));
     await this.write(s=>{
       s.put({name,body,iv},[this.pc,name]);
-      s.put({name,bytes:body.byteLength+iv.length,disposable,touched:Date.now()},[this.pc,"size",name]);
+      s.put({pc:this.pc,name,bytes:body.byteLength+iv.length,disposable,touched:Date.now()},[this.pc,"size",name]);
     });
   }
   async read(name) {
@@ -89,18 +96,16 @@ export class Client {
   async count(chat) { return (await this.read("history:"+chat))?.items.length??0; }
   trim(limit=1_000_000_000) {
     return this.lock(async()=>{
-      const range=IDBKeyRange.bound([this.pc,"size"],[this.pc,"size",[]]);
-      const rows=await this.write(s=>s.getAll(range),"readonly");
-      rows.sort((a,b)=>a.touched-b.touched);
+      const rows=await this.write(s=>s.index("touched").getAll(),"readonly");
       let used=rows.reduce((n,row)=>n+row.bytes,0);
       const space=await navigator.storage?.estimate?.();
       if (space?.quota) limit=Math.min(limit,Math.max(0,used+space.quota*0.9-space.usage));
       for (const row of rows) {
         if (used<=limit) break;
-        if (row.disposable) {
+        if (row.disposable && row.pc) {
           await this.write(s=>{
-            s.delete([this.pc,row.name]);
-            s.delete([this.pc,"size",row.name]);
+            s.delete([row.pc,row.name]);
+            s.delete([row.pc,"size",row.name]);
           });
           used-=row.bytes;
         }

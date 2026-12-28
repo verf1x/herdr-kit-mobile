@@ -19,6 +19,8 @@ test("encrypted queue and local history survive a restart", async t => {
     let client = await Client.open("studio");
     const other = await Client.open("air");
     await other.draft("shop","other",1);
+    await other.cache("shop",[1,2],false);
+    await other.cache("site",[3],true);
     equal(JSON.stringify(diagnostics({secret:"secret",route:"secret",delay:12})).includes("secret"),false);
     for (const [action,id,x,y,z] of cases) {
       switch (action) {
@@ -54,6 +56,8 @@ test("encrypted queue and local history survive a restart", async t => {
           await client.revoke();
           equal((await client.rows()).length,0);
           equal((await other.read("view:shop")).draft,"other");
+          equal(await other.count("shop"),0);
+          equal(await other.count("site"),1);
           break;
         default: await client[action](id,x,y);
       }
