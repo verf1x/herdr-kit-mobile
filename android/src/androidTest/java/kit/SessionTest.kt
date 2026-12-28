@@ -8,6 +8,12 @@ import java.security.KeyFactory
 import java.security.spec.PKCS8EncodedKeySpec
 
 class SessionTest {
+    @Test fun invitationChecksOriginAndDiagnosticsOmitPayloads() {
+        val link = "https://shop.example/#pair=ABCDEFGHIJKLMNOP"
+        assertNull(invitation("https://site.example",link))
+        assertEquals("ABCDEFGHIJKLMNOP",invitation("https://shop.example",link))
+        assertEquals("relay", Diagnostics(false,2,0,0,0,0,null,null).report().getString("route"))
+    }
     @Test fun compatibleWithWebCrypto() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val v = JSONObject(assets.open("vector.json").bufferedReader().use { it.readText() })

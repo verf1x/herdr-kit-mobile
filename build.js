@@ -1,11 +1,11 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { create } from "tar";
-import { kit, mobile } from "./assets.js";
+import { kit, mobile, local } from "./assets.js";
 
 const cwd="dist/site";
 mkdirSync(cwd,{recursive:true});
-const files=[...kit,...mobile];
+const files=[...kit,...mobile,...local];
 for (const name of files) copyFileSync("pwa/"+name,cwd+"/"+name);
 copyFileSync("LICENSE",cwd+"/LICENSE");
 files.push("LICENSE");

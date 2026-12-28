@@ -17,6 +17,50 @@ class Client(private val db: Vault, private val pc: String) {
         box.save(dao, name, data, disposable)
     }
 
+    internal suspend fun saveIdentity(value: JSONObject) = db.withTransaction { save("device", value) }
+
+    internal suspend fun apply(batch: JSONArray, position: Long, snapshot: JSONArray? = null) = db.withTransaction {
+        require(position in 0..9007199254740991L)
+        val state = box.load(dao, "state") ?: JSONObject().put("position", 0).put("queue", JSONArray())
+        var cursor = state.getLong("position")
+        val threads = if (snapshot != null) JSONObject() else box.load(dao, "threads") ?: JSONObject()
+        if (snapshot != null) {
+            require(batch.length() == 0)
+            for (i in 0 until snapshot.length()) {
+                val row = snapshot.getJSONObject(i)
+                threads.put(row.getString("id"), row)
+            }
+            cursor = position
+        }
+        for (i in 0 until batch.length()) {
+            val event = batch.getJSONObject(i)
+            val seq = event.getLong("seq")
+            if (seq <= cursor) continue
+            require(seq == ++cursor)
+            val name = event.getString("ev")
+            val data = event.optJSONObject("data") ?: continue
+            if (name == "chats") {
+                val row = data.optJSONObject("one") ?: continue
+                threads.put(row.getString("id"), row)
+            } else if (name.startsWith("chat:")) {
+                val id = name.removePrefix("chat:")
+                val old = box.load(dao, "history:$id")
+                val items = data.optJSONObject("snapshot")?.getJSONArray("items") ?: old?.getJSONArray("items") ?: JSONArray()
+                data.optJSONObject("item")?.let { row ->
+                    val index = (0 until items.length()).firstOrNull {
+                        items.getJSONObject(it).get("id") == row.get("id")
+                    } ?: items.length()
+                    items.put(index,row)
+                }
+                cache(id,items,old?.optBoolean("pinned") == true)
+            }
+        }
+        require(cursor == position)
+        save("threads", threads)
+        save("state",state.put("position",position))
+        ready = true
+    }
+
     suspend fun draft(chat: String, draft: String, scroll: Int) = db.withTransaction {
         save("view:$chat", JSONObject().put("draft", draft).put("scroll", scroll))
     }
@@ -25,7 +69,7 @@ class Client(private val db: Vault, private val pc: String) {
         val start = if (pinned) 0 else maxOf(0, items.length() - 500)
         val kept = JSONArray()
         for (i in start until items.length()) kept.put(items.get(i))
-        save("history:$chat", JSONObject().put("items", kept), !pinned)
+        save("history:$chat", JSONObject().put("items", kept).put("pinned",pinned), !pinned)
         trim()
     }
 

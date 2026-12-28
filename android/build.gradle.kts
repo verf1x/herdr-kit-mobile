@@ -19,6 +19,7 @@ android {
     sourceSets["androidTest"].assets.srcDirs("../tests","build/fixture")
 }
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.room:room-ktx:2.7.2")
     kapt("androidx.room:room-compiler:2.7.2")

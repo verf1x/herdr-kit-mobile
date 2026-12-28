@@ -135,7 +135,6 @@ for (const result of ["accepted","unknown","missing"]) test("lost command receip
   await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("Working"));
   await page.waitForTimeout(150);
   assert.deepEqual(log.after,[0,3]);
-  await page.waitForFunction(()=>document.querySelector("textarea").value==="private message");
   assert.equal(log.checked,log.commands[0]);
   assert.equal(log.commands.length,result==="missing"?2:1);
   if (result==="missing") {
@@ -199,6 +198,7 @@ test("reopening a tab recovers the receipt without plaintext in localStorage",as
   await page.reload();
   await page.locator(".thread").first().click();
   await page.getByText("Check delivery").waitFor();
+  await page.waitForFunction(()=>document.querySelector("textarea").value==="private message");
   assert.equal(log.checked,log.commands[0]);
   assert.equal(log.commands.length,1);
 });
