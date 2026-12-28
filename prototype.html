@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Herdr Kit · Прототип</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1080px;background:#101114;color:#eee;font:16px/1.5 system-ui;color-scheme:dark;display:flex;height:100dvh}
+aside,main{display:flex;flex-direction:column;flex:1;min-width:0;background:#17191d}
+aside{max-width:390px;border-right:1px solid #ffffff18}
+header,footer,article,section{padding:16px}
+section,article{overflow:auto;flex:1}
+header,footer,nav{background:#101114}
+h2,p{margin:6px 0 14px}
+small,label{display:block;color:#a2a3a7}
+button,select,input,textarea{font:inherit;border:0;border-radius:10px;padding:10px;background:#2c2e31;color:inherit;min-height:44px;max-width:100%}
+button{color:#96b2d7;cursor:pointer}
+button:hover{background:#394250}
+input,textarea,label select{width:100%;margin:4px 0 10px}
+nav{display:flex;padding:6px 0}
+nav button{font-size:13px;flex:auto;background:none;color:#aaa;padding:4px}
+.active,.primary{background:#96b2d7;color:#101114}
+.row{text-align:left;display:block;width:100%;background:none;border-bottom:1px solid #ffffff18;border-radius:0;padding:16px 4px;color:inherit;overflow-wrap:anywhere}
+.child{padding-left:24px;border-left:2px solid #96b2d7}
+b{color:#99c6a5}
+article{overflow-wrap:anywhere;white-space:pre-wrap}
+dialog{border:1px solid #444;border-radius:16px;background:#17191d;width:385px}
+dialog::backdrop{background:#0009}
+@media(max-width:720px){aside{max-width:none}body.open aside,body:not(.open) main{display:none}}
+</style>
+<aside><header><small>HERDR KIT　/　ПРОТОТИП</small><h2></h2><select id="device" aria-label="Компьютер"><option value="">Все компьютеры</option><option>Studio</option><option>Air</option></select></header>
+<section></section><nav></nav></aside><main></main><dialog></dialog>
+<script>
+const $=s=>document.querySelector(s), panel=$('section'), main=$('main'), dialog=$('dialog')
+const tabs=['Треды','Проекты','Активность','Настройки']
+const projects=['Studio / shop','Studio / site','Air / shop']
+const threads=[{project:1,title:'Проверить корзину',agent:'Codex',state:'Вопрос',text:'Проверить также гостевой заказ?',model:'GPT',draft:''},
+{project:1,title:'Тесты формы',agent:'Claude Code',state:'Готово',text:'Все тесты прошли.',child:true,model:'Sonnet',draft:''},
+{project:2,title:'Поиск',agent:'ACP',state:'Без связи',text:'Индекс обновлён.',model:'Local',draft:''}]
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const options=list=>list.map(x=>'<option>'+esc(x)+'</option>').join('')
+let tab=1, current, filter=''
+device.onchange=()=>show(tab)
+function show(i){
+ tab=i; document.body.classList.remove('open')
+ $('h2').textContent=tabs[i]
+ $('nav').innerHTML=tabs.map((x,j)=>`<button class="${i===j?'active':''}" onclick="show(${j})">${x}</button>`).join('')
+ const visible=p=>p.startsWith(device.value)
+ if(i===1)panel.innerHTML=projects.map((p,j)=>visible(p)?`<button class="row" onclick="create(${j})"><small>${p.split(' / ')[0]} · ${j===2?'Без связи':'В сети'}</small><strong>${p.split(' / ')[1]}</strong>　＋ ${threads.some(t=>t.project===j)?'Новый':'Первый'} тред</button>`:'').join('')
+ if(i===3)panel.innerHTML='<h2>Компьютеры</h2><p><b>● Studio</b> · в сети</p><p>○ Air · без связи</p><small>Кеш · 48 МБ из 1 ГБ</small><p>Данные вымышлены. Перезагрузите страницу для сброса.</p>'
+ if(i===0||i===2){
+ panel.innerHTML='<input placeholder="Поиск по тредам" oninput="renderList(this.value)"><select aria-label="Агент" onchange="filter=this.value;renderList(panel.querySelector(\'input\').value)"><option value="">Все агенты</option>'+options(['Codex','Claude Code','ACP'])+'</select><div></div>'
+ filter='';renderList('')
+ }
+}
+function renderList(q){
+ $('section div').innerHTML=threads.map((t,j)=>projects[t.project].startsWith(device.value)&&t.agent.includes(filter)&&(t.title+t.text).toLowerCase().includes(q.toLowerCase())?`<button class="row ${t.child?'child':''}" onclick="chat(${j})"><small>${projects[t.project]} · ${t.agent} · ${t.state}</small>${t.child?'↳ ':''}${esc(t.title)}<small>${esc(t.text)}</small></button>`:'').join('')||'Нет совпадений'
+}
+function create(project,mode='Новый тред'){
+ const parent=threads[current]
+ dialog.innerHTML=`<form><h2>${mode}</h2><label>Компьютер / проект<select name="project">${options(projects)}</select></label><label>Папка<input name="folder" value="."></label><label>Задача<input name="task" required></label><label>Агент<select name="agent">${options(['Codex','Claude Code','ACP'])}</select></label><label>Модель<select name="model">${options(['GPT','Sonnet','Local'])}</select></label><label>Размышления<select><option>Средние</option><option>Высокие</option></select></label><label>Разрешения<select><option>Спрашивать</option><option>Только чтение</option></select></label><button type="button" onclick="dialog.close()">Отмена</button> <button class="primary">Создать</button></form>`
+ const form=$('form'),fields=form.elements
+ fields.project.selectedIndex=project
+ if(mode==='Передать контекст') {
+ fields.task.value=parent.title
+ fields.agent.selectedIndex=parent.agent==='Codex'?1:0
+ fields.model.selectedIndex=fields.agent.selectedIndex
+ }
+ form.onsubmit=e=>{
+ e.preventDefault()
+ const p=fields.project.selectedIndex
+ const t={project:p,title:fields.task.value,agent:fields.agent.value,model:fields.model.value,state:p===2?'Без связи':'Работает',text:mode==='Передать контекст'?'Контекст из «'+parent.title+'»\n'+parent.text:'Задача создана в '+fields.folder.value,child:mode==='Дочерний тред',draft:''}
+ const index=t.child?current+1:threads.length
+ threads.splice(index,0,t);dialog.close();device.value='';show(0);chat(index)
+ }
+ dialog.showModal()
+}
+function chat(j){
+ current=j; const t=threads[j]
+ document.body.classList.add('open')
+ main.innerHTML=`<header><button onclick="show(0)">‹ Треды</button> ${projects[t.project]}<h2>${esc(t.title)}</h2><small>${t.agent} · ${t.model} · ${t.state} · 12%</small></header><article>${esc(t.text)}</article><footer><button onclick="create(${t.project},'Дочерний тред')">＋ Дочерний</button> <button onclick="create(${t.project},'Передать контекст')">Передать контекст</button><textarea placeholder="Сообщение"></textarea><button class="primary">Отправить</button> <button id="queue">В очередь</button> <button id="stop">Стоп</button></footer>`
+ const input=$('textarea');input.value=t.draft;input.oninput=()=>t.draft=input.value
+ function send(queue){if(!t.draft.trim())return;t.text+='\n\n'+(queue||t.project===2?'В очереди':'Вы')+' · '+t.draft;t.draft='';chat(j)}
+ $('footer .primary').onclick=()=>send(false);$('#queue').onclick=()=>send(true);$('#stop').onclick=()=>{t.state='Остановлен';chat(j)}
+}
+show(1);main.innerHTML='<article>Откройте тред или создайте первый в Studio / shop.</article>'
+</script></html>
+
